@@ -1,6 +1,9 @@
 {
   "domain": "vanmoof_sa5",
   "name": "VanMoof SA5",
+  "categories": [
+    "vehicles_transport.bikes_scooters"
+  ],
   "codeowners": [
     "@timthebeastnl",
     "@j-o-a-c-h-i",
@@ -19,5 +22,5 @@
   "requirements": [
     "bleak>=0.22.3"
   ],
-  "version": "0.5.0"
+  "version": "0.6.0"
 }

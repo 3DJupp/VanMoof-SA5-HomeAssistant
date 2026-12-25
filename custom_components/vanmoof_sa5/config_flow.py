@@ -22,12 +22,14 @@ from .const import (
     CONF_ALLOW_REGION_CHANGE,
     CONF_APP_TOKEN,
     CONF_AUTH_TOKEN,
+    CONF_LOCATION_NAMES,
     CONF_POLL_INTERVAL,
     CONF_REFRESH_TOKEN,
     CONF_UNLOCK_CODE,
     DEFAULT_POLL_INTERVAL,
     DOMAIN,
 )
+from .location import async_get_scanner_areas
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -152,13 +154,16 @@ class VanMoofOptionsFlow(config_entries.OptionsFlow):
         # Kept under a private name: ``config_entry`` is a read-only property
         # on newer Home Assistant versions and missing on older ones.
         self._entry = config_entry
+        self._data: dict[str, Any] = {}
 
     async def async_step_init(self, user_input: dict[str, Any] | None = None):
         options = self._entry.options
         if user_input is not None:
             data = dict(user_input)
             data[CONF_UNLOCK_CODE] = str(data.get(CONF_UNLOCK_CODE) or "").strip()
-            return self.async_create_entry(title="", data=data)
+            data[CONF_LOCATION_NAMES] = dict(options.get(CONF_LOCATION_NAMES) or {})
+            self._data = data
+            return await self.async_step_locations()
 
         return self.async_show_form(
             step_id="init",
@@ -181,3 +186,34 @@ class VanMoofOptionsFlow(config_entries.OptionsFlow):
                 }
             ),
         )
+
+    async def async_step_locations(self, user_input: dict[str, Any] | None = None):
+        """Let the user rename the places where Bluetooth scanners hear the bike."""
+        names: dict[str, str] = self._data[CONF_LOCATION_NAMES]
+        # The area names are the field labels, there is nothing to translate
+        areas = {
+            area.name: area.id
+            for area in sorted(
+                async_get_scanner_areas(self.hass).values(), key=lambda area: area.name
+            )
+        }
+        if user_input is None and areas:
+            return self.async_show_form(
+                step_id="locations",
+                data_schema=vol.Schema(
+                    {
+                        vol.Optional(
+                            name, description={"suggested_value": names.get(area_id, "")}
+                        ): str
+                        for name, area_id in areas.items()
+                    }
+                ),
+            )
+
+        # Areas without a scanner right now keep their name
+        for name, area_id in areas.items():
+            if location := str((user_input or {}).get(name) or "").strip():
+                names[area_id] = location
+            else:
+                names.pop(area_id, None)
+        return self.async_create_entry(title="", data=self._data)

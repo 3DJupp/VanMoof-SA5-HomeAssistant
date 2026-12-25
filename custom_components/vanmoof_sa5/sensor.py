@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import datetime, timedelta
 from typing import Any, Callable
 
 from homeassistant.components.sensor import (
@@ -13,12 +14,14 @@ from homeassistant.components.sensor import (
 )
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import PERCENTAGE, EntityCategory, UnitOfLength
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
+from homeassistant.helpers.event import async_track_time_interval
 
-from .const import DOMAIN
+from .const import CONF_LOCATION_NAMES, DOMAIN, LOCATION_INTERVAL
 from .coordinator import VanMoofDataUpdateCoordinator
 from .entity import VanMoofEntity
+from .location import LocationTracker, async_get_readings, async_get_scanner_locations
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -148,6 +151,7 @@ async def async_setup_entry(
     entities: list[SensorEntity] = []
     for bike_id in coordinator.data.bikes:
         entities.extend(VanMoofSensor(coordinator, bike_id, description) for description in SENSORS)
+        entities.append(VanMoofLocationSensor(coordinator, bike_id))
     async_add_entities(entities)
 
 
@@ -182,3 +186,64 @@ class VanMoofSensor(VanMoofEntity, SensorEntity):
             return True
         return self.bike_state.available
 
+
+class VanMoofLocationSensor(VanMoofEntity, SensorEntity):
+    """Where the bike is, based on the Bluetooth proxy that hears it best."""
+
+    _attr_translation_key = "location"
+    # Changes with nearly every sample and is only useful for a look right now
+    _unrecorded_attributes = frozenset({"signals"})
+
+    def __init__(self, coordinator: VanMoofDataUpdateCoordinator, bike_id: str) -> None:
+        super().__init__(coordinator, bike_id)
+        self._attr_unique_id = f"{bike_id}_location"
+        self._tracker = LocationTracker()
+        self._signals: dict[str, float] = {}
+
+    async def async_added_to_hass(self) -> None:
+        await super().async_added_to_hass()
+        self.async_on_remove(
+            async_track_time_interval(
+                self.hass, self._async_sample, timedelta(seconds=LOCATION_INTERVAL)
+            )
+        )
+        self._async_update_location()
+
+    @callback
+    def _async_sample(self, _now: datetime) -> None:
+        self._async_update_location()
+        self.async_write_ha_state()
+
+    @callback
+    def _handle_coordinator_update(self) -> None:
+        # Samples come from the timer; only react to the bike coming or going
+        if self.bike_state.in_range != (self._tracker.location is not None):
+            self._async_update_location()
+        super()._handle_coordinator_update()
+
+    @callback
+    def _async_update_location(self) -> None:
+        address = self.bike.ble_address
+        if not address or not self.bike_state.in_range:
+            self._tracker.reset()
+            self._signals = {}
+            return
+        self._signals = self._tracker.update(
+            async_get_readings(self.hass, address),
+            async_get_scanner_locations(
+                self.hass, self.coordinator.options.get(CONF_LOCATION_NAMES) or {}
+            ),
+        )
+
+    @property
+    def native_value(self) -> str | None:
+        return self._tracker.location
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        strongest_first = sorted(self._signals.items(), key=lambda item: -item[1])
+        return {"signals": {name: round(level) for name, level in strongest_first}}
+
+    @property
+    def available(self) -> bool:
+        return True

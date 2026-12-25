@@ -24,6 +24,7 @@ Home Assistant integration for the VanMoof S/A5 e-bike series. This custom integ
 - Every command connects, authenticates, applies the change and reads the new state back
 - Passive presence detection: "In range" follows the bike's advertisements in real time, without connecting. While the bike is away the integration does not scan or connect, and it refreshes as soon as the bike comes back
 - Bikes change their Bluetooth address now and then. If the known address is gone, unknown VanMoof bikes nearby are checked with your bike's certificate and the new address is remembered. Bikes that turn out not to be yours are left alone for 12 hours; "Refresh now" checks them again right away
+- **Location** sensor: shows the area of the Bluetooth proxy that hears the bike best, smoothed so it does not jump. It uses the advertisements Home Assistant receives anyway, so it costs the bike no battery, and it follows the bike when its Bluetooth address changes
 - The bike is read every 30 minutes by default while it is in range (configurable, 1 to 60 minutes). Every read opens a connection, so shorter intervals may cost battery. Installations from before 0.5.0 keep their stored interval
 - Works without the VanMoof cloud as long as the stored bike certificate is valid
 
@@ -38,6 +39,7 @@ Not exposed on purpose: the backup code and firmware flashing.
 ### Notes
 
 - While the bike is away or a connection fails, the entities keep their last known values instead of turning unavailable, also after a restart of Home Assistant. The "In range", "Connection state" and "Last seen" entities show whether the values are current.
+- The location sensor needs an area on your Bluetooth proxies. It can only tell places apart that have a proxy nearby. In the integration options you can rename places, for example the living room proxy to "Garden" if the bike is parked right outside. While the bike is away the sensor is `unknown`. Its `signals` attribute shows the signal per place, which helps to choose the names.
 - The bike does not report the touch unlock setting. Home Assistant remembers the last value you set.
 - Protocol details: [docs/PROTOCOL.md](docs/PROTOCOL.md)
 - Only SA5/A5 bikes are supported. The S6 uses a different Bluetooth service.

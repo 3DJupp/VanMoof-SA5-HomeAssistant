@@ -48,6 +48,8 @@ class FakeAir:
         self.connections: list[str] = []
         self.on_advertisement = None
         self.on_unavailable: dict = {}
+        # Signal per scanner, by bike address
+        self.scanners: dict[str, dict[str, int]] = {}
 
     def info(self, address):
         rssi, connectable = self.devices[address]
@@ -65,6 +67,15 @@ class FakeAir:
 
     def infos(self, _hass, connectable=True):
         return [self.info(a) for a, (_, c) in self.devices.items() if c or not connectable]
+
+    def scanner_devices(self, _hass, address, connectable=True):
+        return [
+            SimpleNamespace(
+                scanner=SimpleNamespace(source=source),
+                advertisement=SimpleNamespace(rssi=rssi),
+            )
+            for source, rssi in self.scanners.get(address, {}).items()
+        ]
 
     async def connect(self, _client, device, action):
         """Stand in for connecting, authenticating and running ``action``."""
@@ -103,6 +114,7 @@ def air(hass, enable_custom_integrations):
         patch(f"{BT}.async_ble_device_from_address", fake.device),
         patch(f"{BT}.async_discovered_service_info", fake.infos),
         patch(f"{BT}.async_register_callback", register),
+        patch(f"{BT}.async_scanner_devices_by_address", fake.scanner_devices),
         patch(f"{BT}.async_track_unavailable", track),
         patch.object(ble_module.VanMoofBikeBleClient, "_async_with_connection", with_connection),
     ):

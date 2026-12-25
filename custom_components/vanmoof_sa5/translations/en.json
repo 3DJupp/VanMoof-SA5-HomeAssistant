@@ -41,6 +41,10 @@
           "allow_region_change": "Disclaimer: changing the region changes the speed limit of the bike. With a setting other than the one for your country the bike may no longer be legal on public roads, and insurance cover and warranty may be lost. By enabling this you accept full responsibility.",
           "poll_interval": "How often the bike is read while it is in range. Every read opens a Bluetooth connection, so a longer interval is easier on the bike's battery."
         }
+      },
+      "locations": {
+        "title": "Location names",
+        "description": "The location sensor shows the area of the Bluetooth proxy that hears the bike best. If the bike is somewhere else when that proxy hears it, enter that place here, for example \"Garden\" for the living room. Several areas can share a name. Empty fields use the name of the area."
       }
     }
   },
@@ -107,6 +111,14 @@
       },
       "find_my_version": {
         "name": "Find My version"
+      },
+      "location": {
+        "name": "Location",
+        "state_attributes": {
+          "signals": {
+            "name": "Signal per location (dBm)"
+          }
+        }
       }
     },
     "binary_sensor": {

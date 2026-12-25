@@ -41,6 +41,10 @@
           "allow_region_change": "Disclaimer: met de regio wijzig je de snelheidslimiet van de fiets. Met een andere instelling dan die van je land is de fiets mogelijk niet meer toegestaan op de openbare weg en kunnen verzekering en garantie vervallen. Door dit in te schakelen aanvaard je de volledige verantwoordelijkheid.",
           "poll_interval": "Hoe vaak de fiets binnen bereik wordt uitgelezen. Elke keer wordt een Bluetooth-verbinding gemaakt, dus een langere interval spaart de accu van de fiets."
         }
+      },
+      "locations": {
+        "title": "Namen van locaties",
+        "description": "De locatiesensor toont de ruimte van de Bluetooth-proxy die de fiets het best ontvangt. Staat de fiets dan eigenlijk ergens anders, vul die plek hier in, bijvoorbeeld \"Tuin\" bij de woonkamer. Meerdere ruimtes mogen dezelfde naam hebben. Lege velden gebruiken de naam van de ruimte."
       }
     }
   },
@@ -107,6 +111,14 @@
       },
       "find_my_version": {
         "name": "Find My-versie"
+      },
+      "location": {
+        "name": "Locatie",
+        "state_attributes": {
+          "signals": {
+            "name": "Signaal per locatie (dBm)"
+          }
+        }
       }
     },
     "binary_sensor": {

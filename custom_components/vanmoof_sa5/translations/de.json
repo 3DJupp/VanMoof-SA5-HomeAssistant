@@ -41,6 +41,10 @@
           "allow_region_change": "Haftungsausschluss: Mit der Region änderst du das Tempolimit des Fahrrads. Mit einer anderen Einstellung als der deines Landes ist das Rad im Straßenverkehr möglicherweise nicht mehr zugelassen, Versicherungsschutz und Garantie können erlöschen. Mit dem Aktivieren übernimmst du die volle Verantwortung.",
           "poll_interval": "Wie oft das Rad in Reichweite ausgelesen wird. Jede Abfrage baut eine Bluetooth-Verbindung auf, ein längeres Intervall schont also den Akku des Rads."
         }
+      },
+      "locations": {
+        "title": "Namen der Standorte",
+        "description": "Der Standort-Sensor zeigt den Bereich des Bluetooth-Proxys, der das Rad am stärksten empfängt. Steht das Rad dann eigentlich woanders, trage hier diesen Ort ein, zum Beispiel „Garten“ beim Wohnzimmer. Mehrere Bereiche dürfen denselben Namen haben. Leere Felder verwenden den Namen des Bereichs."
       }
     }
   },
@@ -107,6 +111,14 @@
       },
       "find_my_version": {
         "name": "Find-My-Version"
+      },
+      "location": {
+        "name": "Standort",
+        "state_attributes": {
+          "signals": {
+            "name": "Signal je Standort (dBm)"
+          }
+        }
       }
     },
     "binary_sensor": {
