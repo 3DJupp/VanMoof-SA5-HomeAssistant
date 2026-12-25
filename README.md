@@ -23,10 +23,13 @@ Home Assistant integration for the VanMoof S/A5 e-bike series. This custom integ
 - Works with local Bluetooth adapters and ESPHome Bluetooth proxies through the Home Assistant Bluetooth stack
 - Every command connects, authenticates, applies the change and reads the new state back
 - Passive presence detection: "In range" follows the bike's advertisements in real time, without connecting. While the bike is away the integration does not scan or connect, and it refreshes as soon as the bike comes back
+- Bikes change their Bluetooth address now and then. If the known address is gone, unknown VanMoof bikes nearby are checked with your bike's certificate and the new address is remembered. Bikes that turn out not to be yours are left alone for 12 hours; "Refresh now" checks them again right away
+- The bike is read every 30 minutes by default while it is in range (configurable, 1 to 60 minutes). Every read opens a connection, so shorter intervals may cost battery. Installations from before 0.5.0 keep their stored interval
+- Works without the VanMoof cloud as long as the stored bike certificate is valid
 
 Disabled by default (enable them in the entity settings):
 - `lock` entity: unlocking only works after you set an **unlock code** in the integration options, and the code is required on every `lock.unlock` call.
-- Region select (EU 25 km/h, US 32, Japan 24, offroad unrestricted).
+- Region select (EU 25 km/h, US 32, Japan 24, offroad unrestricted). Changing it also requires accepting the disclaimer in the integration options.
 
 > **Disclaimer:** Changing the region changes the legal speed limit of the bike. In many countries an unrestricted e-bike is no longer a legal pedelec. Use it at your own risk; the authors take no responsibility.
 
@@ -34,7 +37,7 @@ Not exposed on purpose: the backup code and firmware flashing.
 
 ### Notes
 
-- While the bike is away or a connection fails, the entities keep their last known values instead of turning unavailable. The "In range", "Connection state" and "Last seen" entities show whether the values are current.
+- While the bike is away or a connection fails, the entities keep their last known values instead of turning unavailable, also after a restart of Home Assistant. The "In range", "Connection state" and "Last seen" entities show whether the values are current.
 - The bike does not report the touch unlock setting. Home Assistant remembers the last value you set.
 - Protocol details: [docs/PROTOCOL.md](docs/PROTOCOL.md)
 - Only SA5/A5 bikes are supported. The S6 uses a different Bluetooth service.
@@ -51,7 +54,7 @@ Unlocking from Home Assistant is a physical security feature. It is off until yo
 
 1. In Home Assistant, open **HACS**
 2. Go to **Integrations** → three-dot menu → **Custom repositories**
-3. Add: `https://github.com/TimTheBeastNL/VanMoof-SA5-HomeAssistant`
+3. Add: `https://github.com/3DJupp/VanMoof-SA5-HomeAssistant`
 4. Category: **Integration**
 5. Install and restart Home Assistant
 6. Go to **Settings → Devices & Services → Add Integration** → search "VanMoof SA5"
@@ -64,5 +67,6 @@ Unlocking from Home Assistant is a physical security feature. It is off until yo
 
 ## Special thanks
 
+- [TimTheBeastNL](https://github.com/TimTheBeastNL/VanMoof-SA5-HomeAssistant), the original integration
 - [j-o-a-c-h-i](https://github.com/j-o-a-c-h-i)
 - [Victor Lagerfors](https://github.com/victorlagerfors/vanmoof-s5-homey)

@@ -3,20 +3,21 @@
   "name": "VanMoof SA5",
   "codeowners": [
     "@timthebeastnl",
-    "@j-o-a-c-h-i"
+    "@j-o-a-c-h-i",
+    "@3DJupp"
   ],
   "config_flow": true,
   "dependencies": [
     "bluetooth"
   ],
-  "documentation": "https://github.com/TimTheBeastNL/VanMoof-SA5-HomeAssistant",
+  "documentation": "https://github.com/3DJupp/VanMoof-SA5-HomeAssistant",
   "iot_class": "local_polling",
-  "issue_tracker": "https://github.com/TimTheBeastNL/VanMoof-SA5-HomeAssistant/issues",
+  "issue_tracker": "https://github.com/3DJupp/VanMoof-SA5-HomeAssistant/issues",
   "loggers": [
     "custom_components.vanmoof_sa5"
   ],
   "requirements": [
     "bleak>=0.22.3"
   ],
-  "version": "0.4.0"
+  "version": "0.5.0"
 }

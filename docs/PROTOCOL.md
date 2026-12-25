@@ -59,6 +59,14 @@ Application message: `[payload type][body]`
 | 20481 | firmware version | string |
 | 20496 | firmware update available | string |
 
+### Open questions
+
+The [Homey app](https://github.com/victorlagerfors/vanmoof-s5-homey) reads two topics differently.
+Neither has been confirmed on a bike yet:
+
+- 161: Homey uses 1 locking, 2 locked, 3 unlocked
+- 97: Homey calls it gear, not region
+
 ## Write topics
 
 | Topic | Action | Value |

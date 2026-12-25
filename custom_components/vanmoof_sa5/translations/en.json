@@ -9,12 +9,22 @@
           "password": "Password",
           "poll_interval": "Poll interval (seconds)"
         }
+      },
+      "reauth_confirm": {
+        "title": "Log in to VanMoof again",
+        "description": "VanMoof no longer accepts the login for {email}. Enter the current password.",
+        "data": {
+          "password": "Password"
+        }
       }
     },
     "error": {
       "cannot_connect": "Could not connect to VanMoof.",
       "invalid_auth": "VanMoof rejected the login credentials or token.",
       "no_supported_bikes": "The account connected successfully, but no supported SA5/A5/S6 bikes were found."
+    },
+    "abort": {
+      "reauth_successful": "The login was renewed."
     }
   },
   "options": {
@@ -23,10 +33,13 @@
         "title": "VanMoof options",
         "data": {
           "poll_interval": "Poll interval (seconds)",
-          "unlock_code": "Unlock code"
+          "unlock_code": "Unlock code",
+          "allow_region_change": "Allow changing the region"
         },
         "data_description": {
-          "unlock_code": "Required to unlock. Without a code, unlocking from Home Assistant is disabled."
+          "unlock_code": "Required to unlock. Without a code, unlocking from Home Assistant is disabled.",
+          "allow_region_change": "Disclaimer: changing the region changes the speed limit of the bike. With a setting other than the one for your country the bike may no longer be legal on public roads, and insurance cover and warranty may be lost. By enabling this you accept full responsibility.",
+          "poll_interval": "How often the bike is read while it is in range. Every read opens a Bluetooth connection, so a longer interval is easier on the bike's battery."
         }
       }
     }
@@ -103,10 +116,18 @@
       "find_my": {
         "name": "Find My",
         "state_attributes": {
-          "ready": { "name": "Ready" },
-          "paired": { "name": "Paired" },
-          "pairing": { "name": "Pairing" },
-          "provisioned": { "name": "Provisioned" }
+          "ready": {
+            "name": "Ready"
+          },
+          "paired": {
+            "name": "Paired"
+          },
+          "pairing": {
+            "name": "Pairing"
+          },
+          "provisioned": {
+            "name": "Provisioned"
+          }
         }
       },
       "in_range": {

@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+import time
+from dataclasses import dataclass, field, fields
 from datetime import datetime
 from typing import Any
 
@@ -25,6 +26,13 @@ class VanMoofBike:
     private_key: str | None = None
     public_key: str | None = None
     ble_address: str | None = None
+
+    @property
+    def has_valid_certificate(self) -> bool:
+        """Return True if the bike can be reached without the VanMoof cloud."""
+        return bool(self.certificate and self.private_key) and (
+            self.certificate_expiry is None or self.certificate_expiry > time.time()
+        )
 
     @property
     def display_model(self) -> str:
@@ -109,3 +117,38 @@ class BikeState:
         for name in names:
             if getattr(self, name) is None:
                 setattr(self, name, getattr(previous, name))
+
+    # Not worth keeping over a restart
+    _TRANSIENT_FIELDS = ("available", "in_range", "connection_state", "errors", "raw_topics")
+
+    def to_storage(self) -> dict[str, Any]:
+        """Return the values to keep over a restart as JSON-serializable data."""
+        return {
+            item.name: jsonable(getattr(self, item.name))
+            for item in fields(self)
+            if item.name not in self._TRANSIENT_FIELDS
+        }
+
+    @classmethod
+    def from_storage(cls, data: dict[str, Any]) -> BikeState:
+        """Restore stored values, marked as not freshly fetched."""
+        names = {item.name for item in fields(cls)} - set(cls._TRANSIENT_FIELDS)
+        values = {key: value for key, value in data.items() if key in names}
+        if values.get("last_seen"):
+            values["last_seen"] = datetime.fromisoformat(values["last_seen"])
+        return cls(
+            available=True, in_range=False, connection_state="out_of_range", **values
+        )
+
+
+def jsonable(value: Any) -> Any:
+    """Convert decoded CBOR values into JSON-serializable data."""
+    if isinstance(value, (bytes, bytearray)):
+        return {"bytes_hex": bytes(value).hex()}
+    if isinstance(value, dict):
+        return {str(key): jsonable(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [jsonable(item) for item in value]
+    if hasattr(value, "isoformat"):
+        return value.isoformat()
+    return value

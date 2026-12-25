@@ -7,7 +7,11 @@ DOMAIN = "vanmoof_sa5"
 PLATFORMS = ["sensor", "binary_sensor", "button", "lock", "select", "switch", "update"]
 
 DEFAULT_SCAN_SECONDS = 8.0
-DEFAULT_POLL_INTERVAL = 300
+DEFAULT_POLL_INTERVAL = 1800
+# Used for a few retries when the bike is in range but a poll failed
+RETRY_POLL_INTERVAL = 300
+MAX_FAST_RETRIES = 3
+STORAGE_VERSION = 1
 CERT_RENEWAL_WINDOW_SECONDS = 24 * 60 * 60
 
 CONF_AUTH_TOKEN = "auth_token"
@@ -16,6 +20,7 @@ CONF_REFRESH_TOKEN = "refresh_token"
 CONF_BIKES = "bikes"
 CONF_POLL_INTERVAL = "poll_interval"
 CONF_UNLOCK_CODE = "unlock_code"
+CONF_ALLOW_REGION_CHANGE = "allow_region_change"
 
 # Unique id suffixes of entities that were removed. Leftovers are deleted from
 # the entity registry on setup so they do not linger as "unavailable".

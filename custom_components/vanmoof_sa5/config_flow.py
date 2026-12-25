@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+from collections.abc import Mapping
 from typing import Any
 
 import voluptuous as vol
@@ -18,7 +19,11 @@ from .api import (
     VanMoofNoSupportedBikesError,
 )
 from .const import (
+    CONF_ALLOW_REGION_CHANGE,
+    CONF_APP_TOKEN,
+    CONF_AUTH_TOKEN,
     CONF_POLL_INTERVAL,
+    CONF_REFRESH_TOKEN,
     CONF_UNLOCK_CODE,
     DEFAULT_POLL_INTERVAL,
     DOMAIN,
@@ -90,6 +95,50 @@ class VanMoofConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             },
         )
 
+    async def async_step_reauth(self, entry_data: Mapping[str, Any]):
+        """Handle a login that VanMoof no longer accepts."""
+        return await self.async_step_reauth_confirm()
+
+    async def async_step_reauth_confirm(self, user_input: dict[str, Any] | None = None):
+        """Ask for the new password."""
+        errors: dict[str, str] = {}
+        entry = self._get_reauth_entry()
+
+        if user_input is not None:
+            # Keep the bikes: they hold the keys and the learned addresses
+            client = VanMoofApiClient(
+                async_get_clientsession(self.hass),
+                {
+                    **entry.data,
+                    CONF_PASSWORD: user_input[CONF_PASSWORD],
+                    CONF_AUTH_TOKEN: None,
+                    CONF_APP_TOKEN: None,
+                    CONF_REFRESH_TOKEN: None,
+                },
+            )
+            try:
+                await client.async_initialize()
+            except VanMoofAuthError:
+                errors["base"] = "invalid_auth"
+            except VanMoofNoSupportedBikesError:
+                errors["base"] = "no_supported_bikes"
+            except VanMoofApiError as err:
+                _LOGGER.warning("VanMoof login failed: %s", err)
+                errors["base"] = "cannot_connect"
+            else:
+                self.hass.config_entries.async_update_entry(
+                    entry, data=client.export_entry_data()
+                )
+                self.hass.config_entries.async_schedule_reload(entry.entry_id)
+                return self.async_abort(reason="reauth_successful")
+
+        return self.async_show_form(
+            step_id="reauth_confirm",
+            data_schema=vol.Schema({vol.Required(CONF_PASSWORD): str}),
+            errors=errors,
+            description_placeholders={"email": entry.data[CONF_EMAIL]},
+        )
+
     @staticmethod
     @callback
     def async_get_options_flow(config_entry):
@@ -125,6 +174,10 @@ class VanMoofOptionsFlow(config_entries.OptionsFlow):
                             "suggested_value": str(options.get(CONF_UNLOCK_CODE) or "")
                         },
                     ): str,
+                    vol.Optional(
+                        CONF_ALLOW_REGION_CHANGE,
+                        default=options.get(CONF_ALLOW_REGION_CHANGE) is True,
+                    ): bool,
                 }
             ),
         )

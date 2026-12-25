@@ -9,12 +9,22 @@
           "password": "Passwort",
           "poll_interval": "Abfrageintervall (Sekunden)"
         }
+      },
+      "reauth_confirm": {
+        "title": "Erneut bei VanMoof anmelden",
+        "description": "VanMoof akzeptiert die Anmeldung für {email} nicht mehr. Gib das aktuelle Passwort ein.",
+        "data": {
+          "password": "Passwort"
+        }
       }
     },
     "error": {
       "cannot_connect": "Verbindung zu VanMoof fehlgeschlagen.",
       "invalid_auth": "VanMoof hat die Anmeldedaten oder das Token abgelehnt.",
       "no_supported_bikes": "Anmeldung erfolgreich, aber keine unterstützten SA5/A5/S6-Fahrräder gefunden."
+    },
+    "abort": {
+      "reauth_successful": "Die Anmeldung wurde erneuert."
     }
   },
   "options": {
@@ -23,10 +33,13 @@
         "title": "VanMoof-Optionen",
         "data": {
           "poll_interval": "Abfrageintervall (Sekunden)",
-          "unlock_code": "Entsperr-Code"
+          "unlock_code": "Entsperr-Code",
+          "allow_region_change": "Ändern der Region erlauben"
         },
         "data_description": {
-          "unlock_code": "Zum Entsperren erforderlich. Ohne Code ist das Entsperren aus Home Assistant deaktiviert."
+          "unlock_code": "Zum Entsperren erforderlich. Ohne Code ist das Entsperren aus Home Assistant deaktiviert.",
+          "allow_region_change": "Haftungsausschluss: Mit der Region änderst du das Tempolimit des Fahrrads. Mit einer anderen Einstellung als der deines Landes ist das Rad im Straßenverkehr möglicherweise nicht mehr zugelassen, Versicherungsschutz und Garantie können erlöschen. Mit dem Aktivieren übernimmst du die volle Verantwortung.",
+          "poll_interval": "Wie oft das Rad in Reichweite ausgelesen wird. Jede Abfrage baut eine Bluetooth-Verbindung auf, ein längeres Intervall schont also den Akku des Rads."
         }
       }
     }
@@ -103,10 +116,18 @@
       "find_my": {
         "name": "Find My",
         "state_attributes": {
-          "ready": { "name": "Bereit" },
-          "paired": { "name": "Gekoppelt" },
-          "pairing": { "name": "Kopplung läuft" },
-          "provisioned": { "name": "Eingerichtet" }
+          "ready": {
+            "name": "Bereit"
+          },
+          "paired": {
+            "name": "Gekoppelt"
+          },
+          "pairing": {
+            "name": "Kopplung läuft"
+          },
+          "provisioned": {
+            "name": "Eingerichtet"
+          }
         }
       },
       "in_range": {

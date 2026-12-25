@@ -9,10 +9,11 @@ from homeassistant.components.select import SelectEntity, SelectEntityDescriptio
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.restore_state import RestoreEntity
 
-from .const import DOMAIN
+from .const import CONF_ALLOW_REGION_CHANGE, DOMAIN
 from .coordinator import VanMoofDataUpdateCoordinator
 from .entity import VanMoofEntity
 from .models import BikeState
@@ -65,7 +66,8 @@ SELECTS: tuple[VanMoofSelectDescription, ...] = (
         write_fn=write_bell_sound,
     ),
     # Changes the legal speed limit (EU 25, US 32, Japan 24, offroad unrestricted).
-    # Disabled by default; enabling and using it is the owner's responsibility.
+    # Disabled by default and only writable after accepting the disclaimer in the
+    # options; using it is the owner's responsibility.
     VanMoofSelectDescription(
         key="region_select",
         translation_key="region_select",
@@ -133,6 +135,14 @@ class VanMoofSelect(VanMoofEntity, SelectEntity):
         return self.current_option is not None or self.bike_state.available
 
     async def async_select_option(self, option: str) -> None:
+        if (
+            self.entity_description.key == "region_select"
+            and self.coordinator.entry.options.get(CONF_ALLOW_REGION_CHANGE) is not True
+        ):
+            raise ServiceValidationError(
+                "Changing the region is locked. Read and accept the disclaimer in the "
+                "VanMoof integration options first"
+            )
         await self.coordinator.async_send_writes(
             self._bike_id, [self.entity_description.write_fn(option)]
         )
