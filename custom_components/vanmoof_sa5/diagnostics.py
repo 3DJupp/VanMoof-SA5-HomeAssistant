@@ -17,6 +17,7 @@ from .const import (
     DOMAIN,
 )
 from .coordinator import VanMoofDataUpdateCoordinator
+from .models import jsonable
 from .protocol import TOPIC_NAMES
 
 TO_REDACT = {
@@ -52,12 +53,12 @@ async def async_get_config_entry_diagnostics(
         bikes.append(
             {
                 "bike": async_redact_data(asdict(bike), TO_REDACT),
-                "state": _jsonable(state_data),
+                "state": jsonable(state_data),
                 # Raw topic values as received over BLE, keyed by topic number
                 "raw_topics": {
                     str(topic): {
                         "name": TOPIC_NAMES.get(topic, f"topic_{topic}"),
-                        "value": _jsonable(value),
+                        "value": jsonable(value),
                     }
                     for topic, value in sorted(raw_topics.items())
                 },
@@ -75,15 +76,3 @@ async def async_get_config_entry_diagnostics(
         "bikes": bikes,
     }
 
-
-def _jsonable(value: Any) -> Any:
-    """Convert decoded CBOR values into JSON-serializable data."""
-    if isinstance(value, (bytes, bytearray)):
-        return {"bytes_hex": bytes(value).hex()}
-    if isinstance(value, dict):
-        return {str(key): _jsonable(item) for key, item in value.items()}
-    if isinstance(value, (list, tuple)):
-        return [_jsonable(item) for item in value]
-    if hasattr(value, "isoformat"):
-        return value.isoformat()
-    return value

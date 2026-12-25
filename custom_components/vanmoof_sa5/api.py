@@ -6,14 +6,15 @@ import base64
 import binascii
 import json
 import logging
+import re
 import time
+from collections.abc import Iterable
 from dataclasses import asdict
 from typing import Any
 
-from aiohttp import ClientResponseError, ClientSession
+from aiohttp import ClientError, ClientSession, ClientTimeout
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
-from homeassistant.core import HomeAssistant
 
 from .cbor import decode_cbor
 from .const import (
@@ -39,6 +40,14 @@ class VanMoofApiError(Exception):
 
 class VanMoofAuthError(VanMoofApiError):
     """Raised when VanMoof rejects credentials or tokens."""
+
+
+class VanMoofLoginError(VanMoofAuthError):
+    """Raised when VanMoof rejects the e-mail address or password."""
+
+
+class VanMoofConnectionError(VanMoofApiError):
+    """Raised when VanMoof cannot be reached or has a server problem."""
 
 
 class VanMoofNoSupportedBikesError(VanMoofApiError):
@@ -80,54 +89,55 @@ class VanMoofApiClient:
     async def async_initialize(self) -> dict[str, VanMoofBike]:
         """Authenticate, fetch bikes, and ensure certificates exist."""
         try:
-            await self._async_resolve_tokens()
-            bikes = await self._async_fetch_bikes()
-            await self.async_ensure_certificates(bikes.values())
-            self._bikes = bikes
-            return self._bikes
+            return await self._async_load_bikes()
+        except (VanMoofConnectionError, VanMoofLoginError, VanMoofNoSupportedBikesError):
+            # Logging in again does not help here
+            raise
         except VanMoofApiError as err:
-            _LOGGER.warning(
-                "VanMoof API error during initialization (%s), "
-                "clearing tokens and retrying with fresh authentication",
-                err,
-            )
-            self._auth_token = None
-            self._app_token = None
-            self._refresh_token = None
+            _LOGGER.debug("VanMoof API error, retrying with a fresh login: %s", err)
 
         # Retry once with fresh credentials
+        self._auth_token = self._app_token = self._refresh_token = None
+        return await self._async_load_bikes()
+
+    async def _async_load_bikes(self) -> dict[str, VanMoofBike]:
         await self._async_resolve_tokens()
         bikes = await self._async_fetch_bikes()
         await self.async_ensure_certificates(bikes.values())
         self._bikes = bikes
         return self._bikes
 
-    async def async_ensure_certificates(
-        self, bikes: list[VanMoofBike] | Any
-    ) -> dict[str, VanMoofBike]:
-        """Ensure every bike has a usable certificate and keypair."""
+    async def async_ensure_certificates(self, bikes: Iterable[VanMoofBike]) -> None:
+        """Renew missing or expiring certificates; contacts VanMoof only if needed."""
+        renew_before = time.time() + CERT_RENEWAL_WINDOW_SECONDS
+        expiring = [
+            bike
+            for bike in bikes
+            if not (bike.certificate and bike.private_key and bike.public_key)
+            or bike.certificate_expiry is None
+            or bike.certificate_expiry <= renew_before
+        ]
+        if not expiring:
+            return
+        try:
+            await self._async_renew_certificates(expiring)
+        except VanMoofLoginError:
+            raise
+        except VanMoofAuthError:
+            # The server may drop a token before it expires
+            self._auth_token = self._app_token = None
+            await self._async_renew_certificates(expiring)
+
+    async def _async_renew_certificates(self, bikes: list[VanMoofBike]) -> None:
         await self._async_resolve_tokens()
-
         for bike in bikes:
-            needs_certificate = not bike.certificate or not bike.private_key or not bike.public_key
-            expiring = (
-                bike.certificate_expiry is None
-                or bike.certificate_expiry <= int(time.time()) + CERT_RENEWAL_WINDOW_SECONDS
-            )
-            if not needs_certificate and not expiring:
-                continue
-
             if not bike.private_key or not bike.public_key:
                 bike.private_key, bike.public_key = _generate_ed25519_keypair()
-
             certificate_payload = await self._async_create_certificate(
                 bike.bike_api_id, bike.public_key
             )
             bike.certificate = certificate_payload["certificate"]
             bike.certificate_expiry = parse_certificate_expiry(bike.certificate)
-            self._bikes[bike.unique_id] = bike
-
-        return self._bikes
 
     async def _async_resolve_tokens(self) -> None:
         """Resolve tokens using cached app/auth/refresh tokens or credentials."""
@@ -143,9 +153,10 @@ class VanMoofApiClient:
                 self._auth_token = await self._async_refresh_auth_token(self._refresh_token)
                 self._app_token = await self._async_get_application_token(self._auth_token)
                 return
+            except VanMoofConnectionError:
+                raise
             except VanMoofApiError as err:
-                _LOGGER.warning("VanMoof refresh token no longer valid: %s", err)
-                _LOGGER.debug("Refresh token no longer valid", exc_info=True)
+                _LOGGER.debug("VanMoof refresh token no longer valid: %s", err)
 
         self._auth_token, self._refresh_token = await self._async_authenticate(
             self._email, self._password
@@ -154,17 +165,20 @@ class VanMoofApiClient:
 
     async def _async_authenticate(self, email: str, password: str) -> tuple[str, str]:
         basic = base64.b64encode(f"{email}:{password}".encode()).decode()
-        response = await self._async_request(
-            "post",
-            f"{API_BASE_URL}/authenticate",
-            headers={
-                "Api-Key": API_KEY,
-                "Authorization": f"Basic {basic}",
-                "Accept": "application/json",
-                "Content-Type": "application/json",
-            },
-            raw_data=b"",
-        )
+        try:
+            response = await self._async_request(
+                "post",
+                f"{API_BASE_URL}/authenticate",
+                headers={
+                    "Api-Key": API_KEY,
+                    "Authorization": f"Basic {basic}",
+                    "Accept": "application/json",
+                    "Content-Type": "application/json",
+                },
+                raw_data=b"",
+            )
+        except VanMoofAuthError as err:
+            raise VanMoofLoginError(str(err)) from err
         try:
             return response["token"], response["refreshToken"]
         except KeyError as err:
@@ -259,8 +273,7 @@ class VanMoofApiClient:
                 }
             )
             _LOGGER.warning(
-                "No supported VanMoof bikes found for %s. Profiles returned: %s",
-                self._email,
+                "No supported VanMoof bikes found. Profiles returned: %s",
                 ", ".join(found_profiles) if found_profiles else "none",
             )
             raise VanMoofNoSupportedBikesError(
@@ -329,6 +342,8 @@ class VanMoofApiClient:
         json_data: dict[str, Any] | None = None,
         raw_data: bytes | None = None,
     ) -> dict[str, Any]:
+        # Errors end up in the log: leave out response bodies (tokens) and ids
+        target = f"{method.upper()} {_redact_url(url)}"
         try:
             async with self._session.request(
                 method,
@@ -336,42 +351,33 @@ class VanMoofApiClient:
                 headers=headers,
                 json=json_data,
                 data=raw_data,
-                timeout=30,
+                timeout=ClientTimeout(total=30),
                 allow_redirects=False,
             ) as response:
+                status = response.status
                 text = await response.text()
-                if response.status >= 400:
-                    if response.status in (401, 403):
-                        raise VanMoofAuthError(
-                            f"{method.upper()} {url} -> HTTP {response.status}: {text}"
-                        )
-                    raise VanMoofApiError(
-                        f"{method.upper()} {url} -> HTTP {response.status}: {text}"
-                    )
-        except ClientResponseError as err:
-            raise VanMoofApiError(f"{method.upper()} {url} -> {err}") from err
-        except OSError as err:
-            raise VanMoofApiError(
-                f"{method.upper()} {url} -> Network error talking to VanMoof: {err}"
+        except (ClientError, OSError) as err:
+            raise VanMoofConnectionError(
+                f"{target} -> Network error talking to VanMoof: {type(err).__name__}"
             ) from err
+
+        if status in (401, 403):
+            raise VanMoofAuthError(f"{target} -> HTTP {status}")
+        if status == 429 or status >= 500:
+            raise VanMoofConnectionError(f"{target} -> HTTP {status}")
+        if status >= 400:
+            raise VanMoofApiError(f"{target} -> HTTP {status}")
 
         try:
             return json.loads(text)
-        except json.JSONDecodeError as err:
-            raise VanMoofApiError(
-                f"{method.upper()} {url} -> VanMoof returned invalid JSON: {text}"
-            ) from err
+        except json.JSONDecodeError:
+            # "from None": the original exception carries the response body
+            raise VanMoofApiError(f"{target} -> VanMoof returned invalid JSON") from None
 
 
-async def async_bootstrap_client(
-    hass: HomeAssistant, entry_data: dict[str, Any]
-) -> VanMoofApiClient:
-    """Create and initialize the VanMoof API client."""
-    from homeassistant.helpers.aiohttp_client import async_get_clientsession
-
-    client = VanMoofApiClient(async_get_clientsession(hass), entry_data)
-    await client.async_initialize()
-    return client
+def _redact_url(url: str) -> str:
+    """Replace rider and bike ids in a URL."""
+    return re.sub(r"/(riders|bikes)/[^/?]+", r"/\1/***", url)
 
 
 def _generate_ed25519_keypair() -> tuple[str, str]:

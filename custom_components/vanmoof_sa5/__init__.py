@@ -1,17 +1,35 @@
 """The VanMoof SA5 Home Assistant integration."""
 from __future__ import annotations
+import logging
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import ConfigEntryAuthFailed, ConfigEntryNotReady
 from homeassistant.helpers import entity_registry as er
-from .api import async_bootstrap_client
+from homeassistant.helpers.aiohttp_client import async_get_clientsession
+from .api import VanMoofApiClient, VanMoofApiError, VanMoofLoginError
 from .const import DOMAIN, PLATFORMS, REMOVED_ENTITY_SUFFIXES
-from .coordinator import VanMoofDataUpdateCoordinator
+from .coordinator import VanMoofDataUpdateCoordinator, async_get_state_store
+
+_LOGGER = logging.getLogger(__name__)
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Set up VanMoof SA5 from a config entry."""
-    api = await async_bootstrap_client(hass, dict(entry.data))
+    api = VanMoofApiClient(async_get_clientsession(hass), dict(entry.data))
+    try:
+        await api.async_initialize()
+    except VanMoofApiError as err:
+        login_failed = isinstance(err, VanMoofLoginError)
+        if not any(bike.has_valid_certificate for bike in api.bikes.values()):
+            if login_failed:
+                raise ConfigEntryAuthFailed(str(err)) from err
+            raise ConfigEntryNotReady(str(err)) from err
+        # The bike itself is local: carry on with the stored certificates
+        _LOGGER.warning("VanMoof cloud not usable, using stored certificates: %s", err)
+        if login_failed:
+            entry.async_start_reauth(hass)
     coordinator = VanMoofDataUpdateCoordinator(hass, entry, api)
+    await coordinator.async_restore_states()
     await coordinator.async_config_entry_first_refresh()
     coordinator.async_start_presence_tracking()
     hass.data.setdefault(DOMAIN, {})[entry.entry_id] = coordinator
@@ -37,6 +55,10 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     if unloaded:
         hass.data[DOMAIN].pop(entry.entry_id, None)
     return unloaded
+
+async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    """Delete the stored bike states."""
+    await async_get_state_store(hass, entry).async_remove()
 
 async def async_reload_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
     """Reload the entry when options change."""

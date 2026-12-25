@@ -149,9 +149,9 @@ def bike_env(monkeypatch):
     return fake, client
 
 
-def test_fetch_state_maps_all_topics(bike_env):
+async def test_fetch_state_maps_all_topics(bike_env):
     fake, client = bike_env
-    state, address = asyncio.run(client.async_fetch_state())
+    state, address = await client.async_fetch_state()
     assert address == "AA:BB:CC:DD:EE:FF"
     assert state.battery_level == 87
     assert state.locked is True and state.lock_state == "locked"
@@ -167,33 +167,31 @@ def test_fetch_state_maps_all_topics(bike_env):
     assert 116 not in fake.subscribed
 
 
-def test_unlock_writes_topic_160_and_reads_back(bike_env):
+async def test_unlock_writes_topic_160_and_reads_back(bike_env):
     fake, client = bike_env
-    state, _ = asyncio.run(client.async_execute([write_unlock()]))
+    state, _ = await client.async_execute([write_unlock()])
     assert (160, 1) in fake.writes
     assert state.lock_state == "unlocked" and state.locked is False
 
 
-def test_settings_roundtrip(bike_env):
+async def test_settings_roundtrip(bike_env):
     fake, client = bike_env
-    state, _ = asyncio.run(
-        client.async_execute([write_power_level(4), write_bell_sound("ship_horn")])
-    )
+    state, _ = await client.async_execute([write_power_level(4), write_bell_sound("ship_horn")])
     assert fake.writes == [(103, 4), (115, 4)]
     assert state.power_level == "4" and state.bell_sound == "ship_horn"
 
 
-def test_touch_unlock_write_is_a_cbor_map(bike_env):
+async def test_touch_unlock_write_is_a_cbor_map(bike_env):
     fake, client = bike_env
-    asyncio.run(client.async_execute([write_touch_unlock(True, "close")], read_back=False))
+    await client.async_execute([write_touch_unlock(True, "close")], read_back=False)
     assert fake.writes == [(164, {"rssi": -75, "enabled": True})]
 
 
-def test_silent_bike_is_reported_as_error(bike_env):
+async def test_silent_bike_is_reported_as_error(bike_env):
     fake, client = bike_env
     fake.on_write = lambda data: None  # bike never answers the certificate
     with pytest.raises(ble_module.VanMoofBleError):
-        asyncio.run(client.async_fetch_state())
+        await client.async_fetch_state()
 
 
 def test_state_carry_over_keeps_settings_when_offline():

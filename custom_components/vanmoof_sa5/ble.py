@@ -6,6 +6,7 @@ import asyncio
 import contextlib
 import json
 import logging
+import time
 from collections.abc import Awaitable, Callable, Iterable
 from typing import TYPE_CHECKING, Any, TypeVar
 
@@ -71,6 +72,62 @@ class VanMoofBleConnectError(VanMoofBleError):
     """Raised when the bike is advertising but does not accept a connection."""
 
 
+class VanMoofBleNotFoundError(VanMoofBleError):
+    """Raised when the bike is not advertising nearby."""
+
+
+class VanMoofBleRejectedError(VanMoofBleError):
+    """Raised when a bike rejects our certificate, so it is another bike."""
+
+
+# Unknown bikes tried per run, strongest signal first.
+_MAX_UNKNOWN_CANDIDATES = 3
+# A bike that rejected our certificate belongs to somebody else.
+_REJECTED_BACKOFF_SECONDS = 12 * 60 * 60
+_FAILED_BACKOFF_SECONDS = 5 * 60
+_FAILED_BACKOFF_MAX_SECONDS = 60 * 60
+
+
+class CandidateBackoff:
+    """Remember unknown bikes that did not work, so they are not retried constantly.
+
+    VanMoofs advertise under changing addresses, so every unknown one nearby
+    could be ours. Only the certificate check tells, and that needs a connection.
+    """
+
+    def __init__(self) -> None:
+        self._entries: dict[str, tuple[float, int]] = {}
+
+    def is_blocked(self, address: str) -> bool:
+        """Return True while ``address`` should not be tried again."""
+        entry = self._entries.get(address.upper())
+        return entry is not None and time.monotonic() < entry[0]
+
+    def note_failure(self, address: str, *, rejected: bool) -> None:
+        """Block ``address``: long after a rejection, else increasingly longer."""
+        now = time.monotonic()
+        # Forget addresses that have not been seen for a long time
+        self._entries = {
+            key: value
+            for key, value in self._entries.items()
+            if now < value[0] + _REJECTED_BACKOFF_SECONDS
+        }
+        failures = self._entries.get(address.upper(), (0.0, 0))[1] + 1
+        delay = (
+            _REJECTED_BACKOFF_SECONDS
+            if rejected
+            else min(
+                _FAILED_BACKOFF_SECONDS * 2 ** min(failures - 1, 10),
+                _FAILED_BACKOFF_MAX_SECONDS,
+            )
+        )
+        self._entries[address.upper()] = (now + delay, failures)
+
+    def clear(self) -> None:
+        """Allow every address again."""
+        self._entries.clear()
+
+
 def _looks_like_vanmoof(name: str | None, service_uuids: Iterable[str] | None) -> bool:
     lowered = (name or "").lower()
     services = {service.lower() for service in service_uuids or []}
@@ -95,9 +152,22 @@ class VanMoofBikeBleClient:
     work. Without ``hass`` a plain Bleak scan is used.
     """
 
-    def __init__(self, bike: VanMoofBike, hass: HomeAssistant | None = None) -> None:
+    def __init__(
+        self,
+        bike: VanMoofBike,
+        hass: HomeAssistant | None = None,
+        *,
+        backoff: CandidateBackoff | None = None,
+        exclude: Iterable[str] = (),
+        search: bool = True,
+    ) -> None:
         self._bike = bike
         self._hass = hass
+        self._backoff = backoff or CandidateBackoff()
+        # Whether to try unknown bikes if the known address is gone
+        self._search = search
+        # Addresses known to belong to other bikes of the same account
+        self._exclude = {address.upper() for address in exclude}
 
     # ------------------------------------------------------------------
     # Public API
@@ -162,11 +232,13 @@ class VanMoofBikeBleClient:
         """Try every candidate advertisement until one authenticates."""
         candidates = await self._async_discover_candidates()
         if not candidates:
-            raise VanMoofBleError("No nearby VanMoof BLE advertisements were found")
+            raise VanMoofBleNotFoundError("The bike was not found nearby")
 
         last_error: Exception | None = None
         connect_failed = True
+        stored_address = (self._bike.ble_address or "").upper()
         for candidate in candidates:
+            is_known = candidate.address.upper() == stored_address
             try:
                 result = await self._async_with_connection(candidate, action)
                 return result, candidate.address
@@ -174,23 +246,31 @@ class VanMoofBikeBleClient:
                 last_error = err
                 if not isinstance(err, VanMoofBleConnectError):
                     connect_failed = False
+                if not is_known:
+                    self._backoff.note_failure(
+                        candidate.address,
+                        rejected=isinstance(err, VanMoofBleRejectedError),
+                    )
                 _LOGGER.debug(
-                    "Candidate %s did not work for bike %s",
-                    candidate.address,
-                    self._bike.frame_number,
-                    exc_info=True,
+                    "Candidate %s did not work", candidate.address, exc_info=True
                 )
 
+        if stored_address and all(
+            candidate.address.upper() != stored_address for candidate in candidates
+        ):
+            # Only unknown bikes are around and none of them is ours
+            raise VanMoofBleNotFoundError(
+                "The bike was not found nearby. Other VanMoof bikes are in range, "
+                f"but none could be verified. Last error: {last_error}"
+            )
         if connect_failed:
             raise VanMoofBleConnectError(
-                f"Bike {self._bike.frame_number} is advertising but did not accept a "
+                "The bike is advertising but did not accept a "
                 "connection. Close the VanMoof app on your phone (the bike allows only "
                 "one Bluetooth connection) or move the Bluetooth adapter or proxy "
                 f"closer to the bike. Last error: {last_error}"
             )
-        raise VanMoofBleError(
-            f"Could not authenticate to bike {self._bike.frame_number}: {last_error}"
-        )
+        raise VanMoofBleError(f"Could not authenticate to the bike: {last_error}")
 
     async def _async_with_connection(
         self,
@@ -284,27 +364,36 @@ class VanMoofBikeBleClient:
         from homeassistant.components import bluetooth
 
         assert self._hass is not None
-        stored: BLEDevice | None = None
-        matched: list[BLEDevice] = []
-        seen: set[str] = set()
-
-        if self._bike.ble_address:
-            stored = bluetooth.async_ble_device_from_address(
-                self._hass, self._bike.ble_address, connectable=True
+        address = self._bike.ble_address
+        if address and bluetooth.async_address_present(
+            self._hass, address, connectable=False
+        ):
+            device = bluetooth.async_ble_device_from_address(
+                self._hass, address, connectable=True
             )
-            if stored is not None:
-                seen.add(stored.address.lower())
+            if device is None:
+                raise VanMoofBleConnectError(
+                    "The bike is in range, but only of Bluetooth adapters or proxies "
+                    "that cannot connect"
+                )
+            return [device]
+        if address and not self._search:
+            return []
 
-        infos = list(bluetooth.async_discovered_service_info(self._hass, connectable=True))
+        # No address yet, or the bike changed it: look at every unknown VanMoof.
         # Strongest signal first: it is most likely the bike next to us.
+        matched: dict[str, BLEDevice] = {}
+        infos = bluetooth.async_discovered_service_info(self._hass, connectable=True)
         for info in sorted(infos, key=lambda item: item.rssi, reverse=True):
-            if info.address.lower() in seen:
+            key = info.address.upper()
+            if (
+                key in self._exclude
+                or not is_vanmoof_advertisement(info)
+                or self._backoff.is_blocked(key)
+            ):
                 continue
-            if _looks_like_vanmoof(info.name, info.service_uuids):
-                matched.append(info.device)
-                seen.add(info.address.lower())
-
-        return [stored, *matched] if stored else matched
+            matched.setdefault(key, info.device)
+        return list(matched.values())[:_MAX_UNKNOWN_CANDIDATES]
 
     # ------------------------------------------------------------------
     # Authentication and framing
@@ -330,7 +419,7 @@ class VanMoofBikeBleClient:
         )
         auth = await self._async_wait_for(queue, AuthMessage, timeout=10.0)
         if not auth.authenticated:
-            raise VanMoofBleError("Bike rejected the certificate for this advertisement")
+            raise VanMoofBleRejectedError("Bike rejected the certificate for this advertisement")
 
         await asyncio.sleep(0.5)
         return write_uuid

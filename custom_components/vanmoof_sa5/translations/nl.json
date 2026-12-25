@@ -9,12 +9,22 @@
           "password": "Wachtwoord",
           "poll_interval": "Pollinterval (seconden)"
         }
+      },
+      "reauth_confirm": {
+        "title": "Opnieuw inloggen bij VanMoof",
+        "description": "VanMoof accepteert de login voor {email} niet meer. Voer het huidige wachtwoord in.",
+        "data": {
+          "password": "Wachtwoord"
+        }
       }
     },
     "error": {
       "cannot_connect": "Kan geen verbinding maken met VanMoof.",
       "invalid_auth": "VanMoof heeft de inloggegevens of het token geweigerd.",
       "no_supported_bikes": "Account succesvol verbonden, maar er zijn geen ondersteunde SA5/A5/S6-fietsen gevonden."
+    },
+    "abort": {
+      "reauth_successful": "De login is vernieuwd."
     }
   },
   "options": {
@@ -23,10 +33,13 @@
         "title": "VanMoof-opties",
         "data": {
           "poll_interval": "Pollinterval (seconden)",
-          "unlock_code": "Ontgrendelcode"
+          "unlock_code": "Ontgrendelcode",
+          "allow_region_change": "Wijzigen van de regio toestaan"
         },
         "data_description": {
-          "unlock_code": "Vereist om te ontgrendelen. Zonder code is ontgrendelen via Home Assistant uitgeschakeld."
+          "unlock_code": "Vereist om te ontgrendelen. Zonder code is ontgrendelen via Home Assistant uitgeschakeld.",
+          "allow_region_change": "Disclaimer: met de regio wijzig je de snelheidslimiet van de fiets. Met een andere instelling dan die van je land is de fiets mogelijk niet meer toegestaan op de openbare weg en kunnen verzekering en garantie vervallen. Door dit in te schakelen aanvaard je de volledige verantwoordelijkheid.",
+          "poll_interval": "Hoe vaak de fiets binnen bereik wordt uitgelezen. Elke keer wordt een Bluetooth-verbinding gemaakt, dus een langere interval spaart de accu van de fiets."
         }
       }
     }
@@ -103,10 +116,18 @@
       "find_my": {
         "name": "Find My",
         "state_attributes": {
-          "ready": { "name": "Gereed" },
-          "paired": { "name": "Gekoppeld" },
-          "pairing": { "name": "Bezig met koppelen" },
-          "provisioned": { "name": "Ingericht" }
+          "ready": {
+            "name": "Gereed"
+          },
+          "paired": {
+            "name": "Gekoppeld"
+          },
+          "pairing": {
+            "name": "Bezig met koppelen"
+          },
+          "provisioned": {
+            "name": "Ingericht"
+          }
         }
       },
       "in_range": {
