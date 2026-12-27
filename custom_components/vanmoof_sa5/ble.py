@@ -88,6 +88,16 @@ _FAILED_BACKOFF_SECONDS = 5 * 60
 _FAILED_BACKOFF_MAX_SECONDS = 60 * 60
 
 
+def _resolve_write_uuid(client: BleakClient) -> str:
+    """Return the write characteristic, or the app one if the bike lacks it."""
+    with contextlib.suppress(BleakError):
+        for service in client.services:
+            for characteristic in service.characteristics:
+                if characteristic.uuid.lower() == WRITE_CHAR_UUID.lower():
+                    return WRITE_CHAR_UUID
+    return APP_CHAR_UUID
+
+
 class CandidateBackoff:
     """Remember unknown bikes that did not work, so they are not retried constantly.
 
@@ -406,7 +416,7 @@ class VanMoofBikeBleClient:
         notification_handler,
     ) -> str:
         await client.start_notify(APP_CHAR_UUID, notification_handler)
-        write_uuid = await self._async_resolve_write_uuid(client)
+        write_uuid = _resolve_write_uuid(client)
         await asyncio.sleep(1.5)
 
         await self._async_write_fragments(
@@ -423,17 +433,6 @@ class VanMoofBikeBleClient:
 
         await asyncio.sleep(0.5)
         return write_uuid
-
-    async def _async_resolve_write_uuid(self, client: BleakClient) -> str:
-        with contextlib.suppress(Exception):
-            services = client.services
-            if not services or not list(services):
-                services = await client.get_services()
-            for service in services:
-                for characteristic in service.characteristics:
-                    if characteristic.uuid.lower() == WRITE_CHAR_UUID.lower():
-                        return WRITE_CHAR_UUID
-        return APP_CHAR_UUID
 
     async def _async_write_fragments(
         self, client: BleakClient, write_uuid: str, payload: bytes
