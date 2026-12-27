@@ -204,3 +204,42 @@ def test_state_carry_over_keeps_settings_when_offline():
     online.carry_over(previous)
     assert online.power_level == "3" and online.locked is None  # live values not carried
 
+
+
+class _Named:
+    """Stand-in for a bleak service or characteristic."""
+
+    def __init__(self, uuid: str, characteristics=()) -> None:
+        self.uuid = uuid
+        self.characteristics = characteristics
+
+
+class _ServicesClient:
+    """Client that only has ``services``, like bleak 1.0 and later."""
+
+    def __init__(self, *uuids: str) -> None:
+        self.services = [_Named("service", [_Named(uuid) for uuid in uuids])]
+
+
+class _UndiscoveredClient:
+    """bleak raises when services are read before discovery."""
+
+    @property
+    def services(self):
+        raise ble_module.BleakError("Service Discovery has not been performed yet")
+
+
+@pytest.mark.parametrize(
+    ("client", "expected"),
+    [
+        (
+            _ServicesClient(ble_module.APP_CHAR_UUID, ble_module.WRITE_CHAR_UUID.upper()),
+            ble_module.WRITE_CHAR_UUID,
+        ),
+        (_ServicesClient(ble_module.APP_CHAR_UUID), ble_module.APP_CHAR_UUID),
+        (_UndiscoveredClient(), ble_module.APP_CHAR_UUID),
+    ],
+)
+def test_resolve_write_uuid(client, expected) -> None:
+    """The write characteristic is found without the removed get_services()."""
+    assert ble_module._resolve_write_uuid(client) == expected
