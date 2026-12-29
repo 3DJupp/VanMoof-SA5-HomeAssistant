@@ -396,3 +396,40 @@ async def test_rejected_token_leads_to_one_new_login():
     with patch.object(client, "_async_renew_certificates", renew):
         await client.async_ensure_certificates([bike])
     assert renew.await_count == 2 and client._app_token is None
+
+
+def assert_masked(schema, key):
+    field = next(value for name, value in schema.schema.items() if name == key)
+    assert field.config["type"] == "password"
+
+
+async def test_secrets_are_masked_in_forms(hass, air):
+    air.devices = {OLD: (-70, True)}
+    air.own_address = OLD
+    flow = await hass.config_entries.flow.async_init(DOMAIN, context={"source": "user"})
+    assert_masked(flow["data_schema"], "password")
+
+    entry = make_entry(hass, options={"unlock_code": "1234"})
+    await setup(hass, entry)
+    flow = await hass.config_entries.options.async_init(entry.entry_id)
+    assert_masked(flow["data_schema"], "unlock_code")
+
+    flow = await entry.start_reauth_flow(hass)
+    assert_masked(flow["data_schema"], "password")
+
+
+async def test_diagnostics_hide_the_bike_name(hass, air):
+    from custom_components.vanmoof_sa5.diagnostics import (
+        async_get_config_entry_diagnostics,
+    )
+
+    air.devices = {OLD: (-70, True)}
+    air.own_address = OLD
+    entry = make_entry(hass)
+    coordinator = await setup(hass, entry)
+    coordinator.data.bikes["F1"].name = "Bike (shared by Jane Doe)"
+    result = await async_get_config_entry_diagnostics(hass, entry)
+    assert result["bikes"][0]["bike"]["name"] == "**REDACTED**"
+    assert "Jane Doe" not in str(result)
+    # Topic names are needed to read the dump
+    assert result["bikes"][0]["raw_topics"]["24"]["name"] == "battery_level"
