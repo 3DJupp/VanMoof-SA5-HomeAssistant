@@ -11,6 +11,11 @@ from homeassistant import config_entries
 from homeassistant.const import CONF_EMAIL, CONF_PASSWORD
 from homeassistant.core import callback
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
+from homeassistant.helpers.selector import (
+    TextSelector,
+    TextSelectorConfig,
+    TextSelectorType,
+)
 
 from .api import (
     VanMoofApiClient,
@@ -33,11 +38,20 @@ from .location import async_get_scanner_areas
 
 _LOGGER = logging.getLogger(__name__)
 
+PASSWORD_SELECTOR = TextSelector(
+    TextSelectorConfig(
+        type=TextSelectorType.PASSWORD, autocomplete="current-password"
+    )
+)
+# Not a login, so browsers should not offer to fill in a saved password
+UNLOCK_CODE_SELECTOR = TextSelector(
+    TextSelectorConfig(type=TextSelectorType.PASSWORD, autocomplete="off")
+)
 
 STEP_SCHEMA = vol.Schema(
     {
         vol.Required(CONF_EMAIL): str,
-        vol.Required(CONF_PASSWORD): str,
+        vol.Required(CONF_PASSWORD): PASSWORD_SELECTOR,
         vol.Optional(CONF_POLL_INTERVAL, default=DEFAULT_POLL_INTERVAL): vol.All(
             vol.Coerce(int), vol.Range(min=60, max=3600)
         ),
@@ -136,7 +150,7 @@ class VanMoofConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
 
         return self.async_show_form(
             step_id="reauth_confirm",
-            data_schema=vol.Schema({vol.Required(CONF_PASSWORD): str}),
+            data_schema=vol.Schema({vol.Required(CONF_PASSWORD): PASSWORD_SELECTOR}),
             errors=errors,
             description_placeholders={"email": entry.data[CONF_EMAIL]},
         )
@@ -178,7 +192,7 @@ class VanMoofOptionsFlow(config_entries.OptionsFlow):
                         description={
                             "suggested_value": str(options.get(CONF_UNLOCK_CODE) or "")
                         },
-                    ): str,
+                    ): UNLOCK_CODE_SELECTOR,
                     vol.Optional(
                         CONF_ALLOW_REGION_CHANGE,
                         default=options.get(CONF_ALLOW_REGION_CHANGE) is True,

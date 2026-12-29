@@ -34,6 +34,8 @@ TO_REDACT = {
     "frame_serial",
     "main_ecu_serial",
     "owner_name",
+    # Falls back to the frame number, contains the owner's name on shared bikes
+    "name",
     "unique_id",
     "bike_api_id",
     "ble_address",
