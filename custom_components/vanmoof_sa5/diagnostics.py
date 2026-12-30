@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
+import re
 from dataclasses import asdict
 from typing import Any
 
-from homeassistant.components.diagnostics import async_redact_data
+from homeassistant.components.diagnostics import REDACTED, async_redact_data
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 
@@ -41,6 +42,9 @@ TO_REDACT = {
     "ble_address",
 }
 
+# The Bluetooth library puts addresses into its error messages
+BLE_ADDRESS = re.compile(r"\b(?:[0-9A-F]{2}:){5}[0-9A-F]{2}\b", re.IGNORECASE)
+
 
 async def async_get_config_entry_diagnostics(
     hass: HomeAssistant, entry: ConfigEntry
@@ -52,6 +56,8 @@ async def async_get_config_entry_diagnostics(
         state = coordinator.data.states.get(bike_id)
         state_data = asdict(state) if state else {}
         raw_topics = state_data.pop("raw_topics", {})
+        if state_data.get("errors"):
+            state_data["errors"] = BLE_ADDRESS.sub(REDACTED, state_data["errors"])
         bikes.append(
             {
                 "bike": async_redact_data(asdict(bike), TO_REDACT),
