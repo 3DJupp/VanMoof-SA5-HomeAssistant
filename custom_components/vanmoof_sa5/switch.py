@@ -7,14 +7,13 @@ from dataclasses import dataclass
 
 from homeassistant.components.switch import SwitchEntity, SwitchEntityDescription
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.const import STATE_ON, EntityCategory
+from homeassistant.const import STATE_OFF, STATE_ON, EntityCategory
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
-from homeassistant.helpers.restore_state import RestoreEntity
 
 from .const import DOMAIN
 from .coordinator import VanMoofDataUpdateCoordinator
-from .entity import VanMoofEntity
+from .entity import VanMoofEntity, VanMoofTouchUnlockEntity
 from .models import BikeState
 from .protocol import (
     BleWrite,
@@ -105,11 +104,12 @@ class VanMoofSwitch(VanMoofEntity, SwitchEntity):
         )
 
 
-class VanMoofTouchUnlockSwitch(VanMoofEntity, SwitchEntity, RestoreEntity):
+class VanMoofTouchUnlockSwitch(VanMoofTouchUnlockEntity, SwitchEntity):
     """Proximity unlock. The bike cannot report this, so the state is remembered."""
 
     _attr_translation_key = "touch_unlock"
     _attr_entity_category = EntityCategory.CONFIG
+    _old_default = STATE_OFF
 
     def __init__(self, coordinator: VanMoofDataUpdateCoordinator, bike_id: str) -> None:
         super().__init__(coordinator, bike_id)
@@ -117,16 +117,12 @@ class VanMoofTouchUnlockSwitch(VanMoofEntity, SwitchEntity, RestoreEntity):
 
     async def async_added_to_hass(self) -> None:
         await super().async_added_to_hass()
-        last = await self.async_get_last_state()
-        if last is not None:
-            self.coordinator.touch_unlock_for(self._bike_id).enabled = last.state == STATE_ON
+        state = await self.async_get_remembered_state()
+        if state in (STATE_ON, STATE_OFF):
+            self.coordinator.touch_unlock_for(self._bike_id).enabled = state == STATE_ON
 
     @property
-    def available(self) -> bool:
-        return True
-
-    @property
-    def is_on(self) -> bool:
+    def is_on(self) -> bool | None:
         return self.coordinator.touch_unlock_for(self._bike_id).enabled
 
     async def async_turn_on(self, **kwargs) -> None:

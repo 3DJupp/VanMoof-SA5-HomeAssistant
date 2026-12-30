@@ -12,7 +12,11 @@ from homeassistant.components import bluetooth
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import CONF_EMAIL, CONF_PASSWORD
 from homeassistant.core import HomeAssistant, callback
-from homeassistant.exceptions import ConfigEntryAuthFailed, HomeAssistantError
+from homeassistant.exceptions import (
+    ConfigEntryAuthFailed,
+    HomeAssistantError,
+    ServiceValidationError,
+)
 from homeassistant.helpers.storage import Store
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 from homeassistant.util import dt as dt_util
@@ -40,8 +44,6 @@ from .protocol import BleWrite, write_touch_unlock
 
 _LOGGER = logging.getLogger(__name__)
 
-DEFAULT_TOUCH_UNLOCK_DISTANCE = "average"
-
 
 def _connection_state_for(err: VanMoofBleError) -> str:
     if isinstance(err, VanMoofBleConnectError):
@@ -68,10 +70,13 @@ class VanMoofCoordinatorData:
 
 @dataclass(slots=True)
 class TouchUnlockSettings:
-    """Touch unlock settings. The bike cannot report them, so HA remembers them."""
+    """Touch unlock settings. The bike cannot report them, so HA remembers them.
 
-    enabled: bool = False
-    distance: str = DEFAULT_TOUCH_UNLOCK_DISTANCE
+    ``None`` means unknown: not set from Home Assistant yet.
+    """
+
+    enabled: bool | None = None
+    distance: str | None = None
 
 
 class VanMoofDataUpdateCoordinator(DataUpdateCoordinator[VanMoofCoordinatorData]):
@@ -398,14 +403,22 @@ class VanMoofDataUpdateCoordinator(DataUpdateCoordinator[VanMoofCoordinatorData]
         self,
         bike_id: str,
         *,
-        enabled: bool | None = None,
+        enabled: bool,
         distance: str | None = None,
     ) -> None:
-        """Update and send the touch unlock configuration."""
+        """Update and send the touch unlock configuration.
+
+        The bike takes both values in one write, so without a known distance
+        this would replace the one set in the VanMoof app.
+        """
         settings = self.touch_unlock_for(bike_id)
-        new_enabled = settings.enabled if enabled is None else enabled
         new_distance = settings.distance if distance is None else distance
-        await self.async_send_writes(bike_id, [write_touch_unlock(new_enabled, new_distance)])
-        settings.enabled = new_enabled
+        if new_distance is None:
+            raise ServiceValidationError(
+                "The bike does not report its touch unlock distance. Pick a touch "
+                "unlock distance in Home Assistant first"
+            )
+        await self.async_send_writes(bike_id, [write_touch_unlock(enabled, new_distance)])
+        settings.enabled = enabled
         settings.distance = new_distance
         self.async_update_listeners()

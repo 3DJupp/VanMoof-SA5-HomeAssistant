@@ -8,8 +8,12 @@ from unittest.mock import AsyncMock, patch
 
 import pytest
 from homeassistant.config_entries import SOURCE_REAUTH, ConfigEntryState
-from homeassistant.exceptions import ServiceValidationError
-from pytest_homeassistant_custom_component.common import MockConfigEntry
+from homeassistant.core import State
+from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
+from pytest_homeassistant_custom_component.common import (
+    MockConfigEntry,
+    mock_restore_cache,
+)
 
 from custom_components.vanmoof_sa5 import ble as ble_module
 from custom_components.vanmoof_sa5.api import (
@@ -336,6 +340,103 @@ async def test_region_needs_the_disclaimer(hass, air):
         send.assert_called_once()
 
 
+async def touch_unlock(hass, *, on=None, distance=None):
+    """Use the touch unlock entities like a user does."""
+    if distance is not None:
+        await hass.services.async_call(
+            "select", "select_option",
+            {"entity_id": entity(hass, "select", "touch_unlock_distance"), "option": distance},
+            blocking=True,
+        )
+    if on is not None:
+        await hass.services.async_call(
+            "switch", "turn_on" if on else "turn_off",
+            {"entity_id": entity(hass, "switch", "touch_unlock")},
+            blocking=True,
+        )
+
+
+def touch_unlock_states(hass):
+    return (
+        hass.states.get(entity(hass, "switch", "touch_unlock")).state,
+        hass.states.get(entity(hass, "select", "touch_unlock_distance")).state,
+    )
+
+
+async def test_touch_unlock_is_unknown_until_set(hass, air):
+    """Regression: the switch wrote a distance the user never picked."""
+    await setup(hass, make_entry(hass))
+    assert touch_unlock_states(hass) == ("unknown", "unknown")
+
+    with patch.object(VanMoofDataUpdateCoordinator, "async_send_writes", AsyncMock()) as send:
+        for on in (True, False):
+            with pytest.raises(ServiceValidationError, match="distance"):
+                await touch_unlock(hass, on=on)
+        assert touch_unlock_states(hass) == ("unknown", "unknown")
+
+        # Whether touch unlock is on is still unknown, so nothing can be written
+        await touch_unlock(hass, distance="close")
+        assert touch_unlock_states(hass) == ("unknown", "close")
+        send.assert_not_called()
+
+        await touch_unlock(hass, on=True)
+        await touch_unlock(hass, distance="closest")
+        await touch_unlock(hass, on=False)
+        assert touch_unlock_states(hass) == ("off", "closest")
+        await touch_unlock(hass, distance="far")
+    assert [call.args[1][0].value for call in send.call_args_list] == [
+        {"rssi": -75, "enabled": True},
+        {"rssi": -70, "enabled": True},
+        {"rssi": -70, "enabled": False},
+    ]
+
+
+async def test_touch_unlock_is_unchanged_when_the_write_fails(hass, air):
+    await setup(hass, make_entry(hass))
+    await touch_unlock(hass, distance="close")
+    with patch.object(
+        VanMoofDataUpdateCoordinator, "async_send_writes",
+        AsyncMock(side_effect=HomeAssistantError("away")),
+    ), pytest.raises(HomeAssistantError):
+        await touch_unlock(hass, on=True)
+    assert touch_unlock_states(hass) == ("unknown", "close")
+
+
+async def test_touch_unlock_survives_a_restart(hass, air):
+    """The values of the old defaults are kept too, once the user picked them."""
+    entry = make_entry(hass)
+    await setup(hass, entry)
+    with patch.object(VanMoofDataUpdateCoordinator, "async_send_writes", AsyncMock()):
+        await touch_unlock(hass, distance="average", on=False)
+    await hass.config_entries.async_unload(entry.entry_id)
+    await setup(hass, entry)
+    assert touch_unlock_states(hass) == ("off", "average")
+
+
+@pytest.mark.parametrize(
+    ("stored", "expected"),
+    [
+        # What 0.6.2 stored without the user ever touching it
+        (("off", "average"), ("unknown", "unknown")),
+        (("on", "average"), ("on", "unknown")),
+        (("off", "close"), ("unknown", "close")),
+        (("unknown", "unknown"), ("unknown", "unknown")),
+    ],
+)
+async def test_touch_unlock_defaults_of_old_versions_are_dropped(hass, air, stored, expected):
+    from homeassistant.helpers import entity_registry as er
+
+    entry = make_entry(hass)
+    registry = er.async_get(hass)
+    ids = [
+        registry.async_get_or_create(domain, DOMAIN, f"F1_{key}", config_entry=entry).entity_id
+        for domain, key in (("switch", "touch_unlock"), ("select", "touch_unlock_distance"))
+    ]
+    mock_restore_cache(hass, [State(i, value) for i, value in zip(ids, stored, strict=True)])
+    await setup(hass, entry)
+    assert touch_unlock_states(hass) == expected
+
+
 def test_backoff_grows_and_is_long_after_a_rejection():
     backoff = CandidateBackoff()
     with patch.object(ble_module.time, "monotonic") as now:
@@ -433,3 +534,25 @@ async def test_diagnostics_hide_the_bike_name(hass, air):
     assert "Jane Doe" not in str(result)
     # Topic names are needed to read the dump
     assert result["bikes"][0]["raw_topics"]["24"]["name"] == "battery_level"
+
+
+async def test_diagnostics_hide_addresses_in_errors(hass, air):
+    """The Bluetooth library puts the address into its error messages."""
+    from bleak_retry_connector import ble_device_description
+    from custom_components.vanmoof_sa5.diagnostics import (
+        async_get_config_entry_diagnostics,
+    )
+
+    air.devices = {OLD: (-70, True)}
+    description = ble_device_description(
+        SimpleNamespace(address=OLD, name="VANMOOF", details={"source": NEW.lower()})
+    )
+    assert OLD in description
+    entry = make_entry(hass)
+    with patch.object(
+        air, "connect", side_effect=VanMoofBleConnectError(f"{description}: Failed to connect")
+    ):
+        await setup(hass, entry)
+    result = await async_get_config_entry_diagnostics(hass, entry)
+    assert "Failed to connect" in result["bikes"][0]["state"]["errors"]
+    assert OLD not in str(result) and NEW.lower() not in str(result)
