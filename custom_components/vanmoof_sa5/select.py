@@ -11,11 +11,10 @@ from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
-from homeassistant.helpers.restore_state import RestoreEntity
 
 from .const import CONF_ALLOW_REGION_CHANGE, DOMAIN
 from .coordinator import VanMoofDataUpdateCoordinator
-from .entity import VanMoofEntity
+from .entity import VanMoofEntity, VanMoofTouchUnlockEntity
 from .models import BikeState
 from .protocol import (
     ANIMATION_THEMES,
@@ -148,12 +147,13 @@ class VanMoofSelect(VanMoofEntity, SelectEntity):
         )
 
 
-class VanMoofTouchUnlockDistanceSelect(VanMoofEntity, SelectEntity, RestoreEntity):
+class VanMoofTouchUnlockDistanceSelect(VanMoofTouchUnlockEntity, SelectEntity):
     """How close the phone has to be for touch unlock (RSSI threshold)."""
 
     _attr_translation_key = "touch_unlock_distance"
     _attr_entity_category = EntityCategory.CONFIG
     _attr_options = list(TOUCH_UNLOCK_RSSI)
+    _old_default = "average"
 
     def __init__(self, coordinator: VanMoofDataUpdateCoordinator, bike_id: str) -> None:
         super().__init__(coordinator, bike_id)
@@ -161,13 +161,9 @@ class VanMoofTouchUnlockDistanceSelect(VanMoofEntity, SelectEntity, RestoreEntit
 
     async def async_added_to_hass(self) -> None:
         await super().async_added_to_hass()
-        last = await self.async_get_last_state()
-        if last is not None and last.state in TOUCH_UNLOCK_RSSI:
-            self.coordinator.touch_unlock_for(self._bike_id).distance = last.state
-
-    @property
-    def available(self) -> bool:
-        return True
+        state = await self.async_get_remembered_state()
+        if state in TOUCH_UNLOCK_RSSI:
+            self.coordinator.touch_unlock_for(self._bike_id).distance = state
 
     @property
     def current_option(self) -> str | None:
@@ -176,8 +172,10 @@ class VanMoofTouchUnlockDistanceSelect(VanMoofEntity, SelectEntity, RestoreEntit
     async def async_select_option(self, option: str) -> None:
         settings = self.coordinator.touch_unlock_for(self._bike_id)
         if settings.enabled:
-            await self.coordinator.async_set_touch_unlock(self._bike_id, distance=option)
+            await self.coordinator.async_set_touch_unlock(
+                self._bike_id, enabled=True, distance=option
+            )
         else:
-            # Touch unlock is off: just remember the distance for later.
+            # Touch unlock is off or unknown: just remember the distance for later.
             settings.distance = option
             self.async_write_ha_state()

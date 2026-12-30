@@ -329,7 +329,7 @@ def write_animation_theme(theme: str) -> BleWrite:
     return BleWrite(WriteTopic.ANIMATION_THEME, reverse[theme], "animation_theme")
 
 
-def write_touch_unlock(enabled: bool, distance: str = "average") -> BleWrite:
+def write_touch_unlock(enabled: bool, distance: str) -> BleWrite:
     """Configure proximity (touch) unlock.
 
     The app serialises ``TouchUnlockData(rssi, enabled)`` as a CBOR map.

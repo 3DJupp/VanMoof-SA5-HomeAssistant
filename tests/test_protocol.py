@@ -77,6 +77,8 @@ def test_invalid_values_rejected():
         write_light_mode("halo")
     with pytest.raises(ValueError):
         write_touch_unlock(True, "nowhere")
+    with pytest.raises(TypeError):
+        write_touch_unlock(True)  # the distance has to be chosen
 
 
 def test_light_mode_mapping_roundtrip():

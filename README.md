@@ -40,7 +40,7 @@ Not exposed on purpose: the backup code and firmware flashing.
 
 - While the bike is away or a connection fails, the entities keep their last known values instead of turning unavailable, also after a restart of Home Assistant. The "In range", "Connection state" and "Last seen" entities show whether the values are current.
 - The location sensor needs an area on your Bluetooth proxies. It can only tell places apart that have a proxy nearby. In the integration options you can rename places, for example the living room proxy to "Garden" if the bike is parked right outside. While the bike is away the sensor is `unknown`. Its `signals` attribute shows the signal per place, which helps to choose the names.
-- The bike does not report the touch unlock setting. Home Assistant remembers the last value you set.
+- The bike does not report the touch unlock settings, so both are `unknown` until you set them in Home Assistant, which then remembers them. Pick a distance first: the bike only takes the distance together with on/off, so the switch would otherwise overwrite the distance you chose in the VanMoof app. While touch unlock is off or unknown, a new distance is only remembered and is sent with the next use of the switch.
 - Protocol details: [docs/PROTOCOL.md](docs/PROTOCOL.md)
 - Only SA5/A5 bikes are supported. The S6 uses a different Bluetooth service.
 

@@ -90,7 +90,8 @@ Neither has been confirmed on a bike yet:
 
 The app stores a distance name and converts it to an RSSI threshold. For S5/A5:
 closest -70, close -75, average -80, far -85, furthest -90 dBm. The bike has no
-read topic for this setting, so Home Assistant remembers it.
+read topic for this setting, so Home Assistant remembers it. Every write replaces
+both values, so nothing is written until the user picked a distance.
 
 ## Cloud endpoints used by the app
 

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from homeassistant.helpers.device_registry import DeviceInfo
+from homeassistant.helpers.restore_state import RestoredExtraData, RestoreEntity
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .const import DOMAIN
@@ -40,3 +41,28 @@ class VanMoofEntity(CoordinatorEntity[VanMoofDataUpdateCoordinator]):
             serial_number=self.bike.frame_number,
             sw_version=self.bike_state.firmware_version,
         )
+
+
+class VanMoofTouchUnlockEntity(VanMoofEntity, RestoreEntity):
+    """A touch unlock setting. The bike cannot report it, so it is remembered."""
+
+    # Shown up to 0.6.2 without the user ever choosing it
+    _old_default: str
+
+    @property
+    def available(self) -> bool:
+        return True
+
+    @property
+    def extra_restore_state_data(self) -> RestoredExtraData:
+        """Mark the stored state as written by a version without defaults."""
+        return RestoredExtraData({"no_default": True})
+
+    async def async_get_remembered_state(self) -> str | None:
+        """Return the stored state, unless it may be a default of an old version."""
+        last = await self.async_get_last_state()
+        if last is None or (
+            last.state == self._old_default and await self.async_get_last_extra_data() is None
+        ):
+            return None
+        return last.state
