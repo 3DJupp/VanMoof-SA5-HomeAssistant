@@ -71,4 +71,4 @@ Unlocking from Home Assistant is a physical security feature. It is off until yo
 
 - [TimTheBeastNL](https://github.com/TimTheBeastNL/VanMoof-SA5-HomeAssistant), the original integration
 - [j-o-a-c-h-i](https://github.com/j-o-a-c-h-i)
-- [Victor Lagerfors](https://github.com/victorlagerfors/vanmoof-s5-homey)
+- [Victor Lagerfors](https://github.com/victorlagerfors/vanmoof-s5-homey), whose Homey app parts of the Bluetooth protocol code are ported from (ISC license, see the notice in `protocol.py` and `cbor.py`)

@@ -1,3 +1,7 @@
+# The login sequence is based on drivers/vanmoof-s5/device.ts of
+# victorlagerfors/vanmoof-s5-homey. See protocol.py for its license notice.
+# https://github.com/victorlagerfors/vanmoof-s5-homey
+
 """BLE transport for VanMoof SA5/A5 bikes."""
 
 from __future__ import annotations
